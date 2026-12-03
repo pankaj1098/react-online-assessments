@@ -1,0 +1,1447 @@
+
+===== FILE: src/features/roles/api/mock-roles.ts =====
+import { MODULE_KEYS, PERMISSION_ACTIONS, type ModuleKey, type PermissionAction } from '@/features/roles/constants';
+import type { Role, RolePermissions } from '@/features/roles/types';
+
+/**
+ * SAMPLE DATA: used until the roles API is connected.
+ * Replace the functions in `roles-api.ts` with real calls, then delete this file.
+ */
+
+const FAKE_NETWORK_DELAY_MS = 400;
+
+/** Waits a little, like a real request would. */
+export function fakeNetworkDelay(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, FAKE_NETWORK_DELAY_MS));
+}
+
+const allActions = [...PERMISSION_ACTIONS];
+
+/** Every module in the table, with the actions given for it. Modules not given get no access. */
+function permissionsOf(granted: [ModuleKey, PermissionAction[]][]): RolePermissions {
+  const grantedByModule = new Map(granted);
+  return MODULE_KEYS.map((moduleKey) => ({ moduleKey, actions: grantedByModule.get(moduleKey) ?? [] }));
+}
+
+function fullPermissions(): RolePermissions {
+  return MODULE_KEYS.map((moduleKey) => ({ moduleKey, actions: [...allActions] }));
+}
+
+export const mockRoles: Role[] = [
+  {
+    id: 'role-super-admin',
+    name: 'Super Admin',
+    description: 'Full access to everything',
+    isActive: true,
+    isSystem: true,
+    permissions: fullPermissions(),
+  },
+  {
+    id: 'role-admin',
+    name: 'Admin',
+    description: 'All modules except Settings',
+    isActive: true,
+    isSystem: false,
+    permissions: fullPermissions().map((item) => (item.moduleKey === 'settings' ? { ...item, actions: [] } : item)),
+  },
+  {
+    id: 'role-operations-manager',
+    name: 'Operations Manager',
+    description: 'Orders, outlets, operators',
+    isActive: true,
+    isSystem: false,
+    permissions: permissionsOf([
+      ['orders', ['view', 'create', 'edit', 'export']],
+      ['reports', ['view', 'export']],
+      ['apps', ['view']],
+      ['outlets', ['view', 'create', 'edit']],
+      ['catalogs', ['view']],
+      ['galleries', ['view']],
+      ['users', ['view', 'edit']],
+      ['operators', ['view', 'create', 'edit']],
+      ['coupons', ['view']],
+    ]),
+  },
+  {
+    id: 'role-outlet-manager',
+    name: 'Outlet Manager',
+    description: 'Own outlet orders and menu',
+    isActive: true,
+    isSystem: false,
+    permissions: permissionsOf([
+      ['orders', ['view', 'edit']],
+      ['reports', ['view']],
+      ['outlets', ['view', 'edit']],
+      ['catalogs', ['view', 'edit']],
+    ]),
+  },
+  {
+    id: 'role-marketing',
+    name: 'Marketing',
+    description: 'Coupons and campaigns',
+    isActive: true,
+    isSystem: false,
+    permissions: permissionsOf([
+      ['coupons', [...allActions]],
+      ['campaigns', [...allActions]],
+    ]),
+  },
+  {
+    id: 'role-support-agent',
+    name: 'Support Agent',
+    description: 'View orders and users',
+    isActive: true,
+    isSystem: false,
+    permissions: permissionsOf([
+      ['orders', ['view']],
+      ['users', ['view']],
+    ]),
+  },
+];
+===== END FILE: src/features/roles/api/mock-roles.ts =====
+
+===== FILE: src/features/roles/api/query-keys.ts =====
+/**
+ * Names of the cached server data. Used when loading data and when refreshing it after a change,
+ * so a typo in one place can't leave the list out of date.
+ */
+export const roleQueryKeys = {
+  /** Every role. Refreshing this refreshes the list and the permission table. */
+  all: ['roles'] as const,
+};
+===== END FILE: src/features/roles/api/query-keys.ts =====
+
+===== FILE: src/features/roles/api/roles-api.ts =====
+import { fakeNetworkDelay, mockRoles } from '@/features/roles/api/mock-roles';
+import type { RolePayload } from '@/features/roles/schemas/role.schema';
+import type { Role, RoleId, RolePermissions } from '@/features/roles/types';
+
+/**
+ * SAMPLE: these functions work on the sample data in `mock-roles.ts` so the whole flow
+ * can be tried. Each one has a TODO showing the real call. When the API is ready, only the
+ * `api` files change: the pages keep working as they are.
+ *
+ * SECURITY: hiding a screen is not protection. The server must check on every request that the
+ * signed-in user may manage roles, refuse changes to the Super Admin role, and never trust the
+ * permission lists it receives without checking them against its own list of modules and actions.
+ */
+
+/**
+ * Every role of the merchant.
+ *
+ * TODO: const { data } = await apiClient.get<Role[]>('/roles');
+ *       return data;
+ */
+export async function listRoles(): Promise<Role[]> {
+  await fakeNetworkDelay();
+  return structuredClone(mockRoles);
+}
+
+/**
+ * Creates a role. The server must refuse a name that another role already has.
+ *
+ * TODO: const { data } = await apiClient.post<Role>('/roles', payload);
+ *       return data;
+ */
+export async function createRole(payload: RolePayload): Promise<Role> {
+  await fakeNetworkDelay();
+
+  const name = payload.name.toLowerCase();
+  if (mockRoles.some((role) => role.name.toLowerCase() === name)) {
+    throw new Error('Another role already has this name');
+  }
+
+  const role: Role = {
+    id: crypto.randomUUID(),
+    name: payload.name,
+    description: payload.description,
+    isActive: payload.isActive,
+    isSystem: false,
+    permissions: structuredClone(payload.permissions),
+  };
+  mockRoles.push(role);
+  return structuredClone(role);
+}
+
+export type UpdateRolePermissionsInput = {
+  roleId: RoleId;
+  permissions: RolePermissions;
+};
+
+/**
+ * Saves the permission table of one role.
+ *
+ * TODO: const { data } = await apiClient.put<Role>(`/roles/${encodeURIComponent(roleId)}/permissions`, permissions);
+ *       return data;
+ * (encodeURIComponent keeps a strange id in the address bar from changing the request path.)
+ */
+export async function updateRolePermissions({ roleId, permissions }: UpdateRolePermissionsInput): Promise<Role> {
+  await fakeNetworkDelay();
+
+  const role = mockRoles.find((item) => item.id === roleId);
+  if (!role) throw new Error('Role not found');
+  if (role.isSystem) throw new Error('This role can not be changed');
+
+  role.permissions = structuredClone(permissions);
+  return structuredClone(role);
+}
+===== END FILE: src/features/roles/api/roles-api.ts =====
+
+===== FILE: src/features/roles/components/PermissionMatrix.tsx =====
+import { Checkbox } from 'antd';
+import {
+  ACCESS_LEVEL_LABELS,
+  MODULE_GROUPS,
+  PERMISSION_ACTIONS,
+  PERMISSION_ACTION_LABELS,
+  type AccessLevel,
+} from '@/features/roles/constants';
+import { changeModulePermission, getAccessLevel, getModuleActions } from '@/features/roles/format';
+import type { RolePermissions } from '@/features/roles/types';
+
+type PermissionMatrixProps = {
+  value?: RolePermissions;
+  onChange?: (permissions: RolePermissions) => void;
+  /** Shows the table but does not let it be changed. */
+  disabled?: boolean;
+};
+
+/** Number of columns: the module name, one per action, and the access badge. */
+const COLUMN_COUNT = PERMISSION_ACTIONS.length + 2;
+
+function AccessBadge({ level }: { level: AccessLevel }) {
+  return <span className={`access-badge access-badge--${level}`}>{ACCESS_LEVEL_LABELS.get(level)}</span>;
+}
+
+/**
+ * The permission table: a row for each module, a tick for each action.
+ * It works as a form field (value and onChange), and also on its own.
+ */
+export function PermissionMatrix({ value, onChange, disabled }: PermissionMatrixProps) {
+  if (!value) return null;
+
+  return (
+    <div className="permission-matrix">
+      <table className="permission-matrix__table">
+        <thead>
+          <tr>
+            <th scope="col">Module</th>
+            {PERMISSION_ACTIONS.map((action) => (
+              <th key={action} scope="col" className="permission-matrix__center">
+                {PERMISSION_ACTION_LABELS.get(action)}
+              </th>
+            ))}
+            <th scope="col" className="permission-matrix__access">
+              Access
+            </th>
+          </tr>
+        </thead>
+
+        {MODULE_GROUPS.map((group) => (
+          <tbody key={group.label}>
+            <tr>
+              <th scope="rowgroup" colSpan={COLUMN_COUNT} className="permission-matrix__group">
+                {group.label}
+              </th>
+            </tr>
+            {group.modules.map((module) => {
+              const allowed = getModuleActions(value, module.key);
+              return (
+                <tr key={module.key}>
+                  <th scope="row" className="permission-matrix__module">
+                    {module.label}
+                  </th>
+                  {PERMISSION_ACTIONS.map((action) => (
+                    <td key={action} className="permission-matrix__center">
+                      <Checkbox
+                        checked={allowed.includes(action)}
+                        disabled={disabled}
+                        aria-label={`${module.label}: ${PERMISSION_ACTION_LABELS.get(action)}`}
+                        onChange={(event) =>
+                          onChange?.(changeModulePermission(value, module.key, action, event.target.checked))
+                        }
+                      />
+                    </td>
+                  ))}
+                  <td className="permission-matrix__access">
+                    <AccessBadge level={getAccessLevel(allowed)} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
+}
+===== END FILE: src/features/roles/components/PermissionMatrix.tsx =====
+
+===== FILE: src/features/roles/components/RoleList.tsx =====
+import { SearchOutlined } from '@ant-design/icons';
+import { Empty, Input, Skeleton, Tag } from 'antd';
+import type { Role, RoleId } from '@/features/roles/types';
+
+type RoleListProps = {
+  roles: Role[];
+  loading: boolean;
+  selectedId: RoleId | undefined;
+  search: string;
+  onSearchChange: (search: string) => void;
+  onSelect: (role: Role) => void;
+};
+
+function matchesSearch(role: Role, search: string): boolean {
+  if (!search) return true;
+  return `${role.name} ${role.description ?? ''}`.toLowerCase().includes(search);
+}
+
+/** Search box and the list of roles. The selected role is highlighted. */
+export function RoleList({ roles, loading, selectedId, search, onSearchChange, onSelect }: RoleListProps) {
+  const visibleRoles = roles.filter((role) => matchesSearch(role, search.trim().toLowerCase()));
+
+  return (
+    <div className="role-list">
+      <Input
+        allowClear
+        placeholder="Search roles"
+        prefix={<SearchOutlined />}
+        value={search}
+        onChange={(event) => onSearchChange(event.target.value)}
+        aria-label="Search roles"
+      />
+
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 6 }} title={false} />
+      ) : visibleRoles.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No roles match your search" />
+      ) : (
+        <ul className="role-list__items">
+          {visibleRoles.map((role) => {
+            const isSelected = role.id === selectedId;
+            return (
+              <li key={role.id}>
+                <button
+                  type="button"
+                  className={`role-item${isSelected ? ' role-item--selected' : ''}`}
+                  aria-current={isSelected ? 'true' : undefined}
+                  onClick={() => onSelect(role)}
+                >
+                  <span className="role-item__name">
+                    {role.name}
+                    {!role.isActive && <Tag className="role-item__tag">Inactive</Tag>}
+                  </span>
+                  {role.description && <span className="role-item__description">{role.description}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+===== END FILE: src/features/roles/components/RoleList.tsx =====
+
+===== FILE: src/features/roles/components/StartFromOptions.tsx =====
+import { Select } from 'antd';
+import type { ReactNode } from 'react';
+import type { Role, RoleId } from '@/features/roles/types';
+
+export type StartMode = 'blank' | 'copy';
+
+type StartFromOptionsProps = {
+  mode: StartMode;
+  onModeChange: (mode: StartMode) => void;
+  /** Roles that can be copied. */
+  roles: Role[];
+  copyRoleId: RoleId | undefined;
+  onCopyRoleChange: (roleId: RoleId) => void;
+};
+
+type OptionCardProps = {
+  value: StartMode;
+  title: string;
+  hint: string;
+  checked: boolean;
+  onSelect: (mode: StartMode) => void;
+  children?: ReactNode;
+};
+
+/** One card of the choice. The real radio button stays in the page for the keyboard and screen readers. */
+function OptionCard({ value, title, hint, checked, onSelect, children }: OptionCardProps) {
+  return (
+    <div className={`start-option${checked ? ' start-option--selected' : ''}`}>
+      <label className="start-option__head">
+        <input
+          type="radio"
+          name="start-from"
+          className="visually-hidden"
+          value={value}
+          checked={checked}
+          onChange={() => onSelect(value)}
+        />
+        <span className="start-option__title">{title}</span>
+        <span className="start-option__hint">{hint}</span>
+      </label>
+      {children}
+    </div>
+  );
+}
+
+/** "Start from": an empty role, or a copy of the permissions of an existing role. */
+export function StartFromOptions({ mode, onModeChange, roles, copyRoleId, onCopyRoleChange }: StartFromOptionsProps) {
+  const roleById = new Map(roles.map((role) => [role.id, role]));
+
+  return (
+    <div className="start-options" role="radiogroup" aria-label="Start from">
+      <OptionCard
+        value="blank"
+        title="Blank role"
+        hint="No permissions selected"
+        checked={mode === 'blank'}
+        onSelect={onModeChange}
+      />
+
+      <OptionCard
+        value="copy"
+        title="Copy an existing role"
+        hint="Choose a role to copy permissions from"
+        checked={mode === 'copy'}
+        onSelect={onModeChange}
+      >
+        {mode === 'copy' && (
+          <Select
+            className="start-option__select"
+            placeholder="Choose a role"
+            aria-label="Role to copy"
+            classNames={{ popup: { root: 'start-option__popup' } }}
+            value={copyRoleId}
+            onChange={onCopyRoleChange}
+            options={roles.map((role) => ({ value: role.id, label: role.name }))}
+            optionRender={(option) => (
+              <div className="start-option__choice">
+                <span className="start-option__choice-name">{option.label}</span>
+                <span className="start-option__choice-hint">{roleById.get(String(option.value))?.description}</span>
+              </div>
+            )}
+          />
+        )}
+      </OptionCard>
+    </div>
+  );
+}
+===== END FILE: src/features/roles/components/StartFromOptions.tsx =====
+
+===== FILE: src/features/roles/constants.ts =====
+/**
+ * What a role can be allowed to do, and in which modules.
+ *
+ * TODO: Check these lists against the backend before going live. The module keys must be the
+ * same as the keys in `src/app/modules.tsx`, so a sidebar item and its permission row match.
+ */
+
+export const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'delete', 'export'] as const;
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+
+export const PERMISSION_ACTION_LABELS = new Map<PermissionAction, string>([
+  ['view', 'View'],
+  ['create', 'Create'],
+  ['edit', 'Edit'],
+  ['delete', 'Delete'],
+  ['export', 'Export'],
+]);
+
+export const MODULE_KEYS = [
+  'orders',
+  'reports',
+  'apps',
+  'outlets',
+  'catalogs',
+  'galleries',
+  'users',
+  'operators',
+  'roles',
+  'coupons',
+  'campaigns',
+  'settings',
+] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+type ModuleGroup = {
+  label: string;
+  modules: { key: ModuleKey; label: string }[];
+};
+
+/** The rows of the permission table, grouped like the sidebar. */
+export const MODULE_GROUPS: ModuleGroup[] = [
+  {
+    label: 'Sales',
+    modules: [
+      { key: 'orders', label: 'Orders' },
+      { key: 'reports', label: 'Order Reports' },
+    ],
+  },
+  {
+    label: 'Catalog',
+    modules: [
+      { key: 'apps', label: 'Apps' },
+      { key: 'outlets', label: 'Outlets' },
+      { key: 'catalogs', label: 'Catalogs' },
+      { key: 'galleries', label: 'Galleries' },
+    ],
+  },
+  {
+    label: 'People',
+    modules: [
+      { key: 'users', label: 'Users' },
+      { key: 'operators', label: 'Operators' },
+      { key: 'roles', label: 'Roles & Permissions' },
+    ],
+  },
+  {
+    label: 'Marketing',
+    modules: [
+      { key: 'coupons', label: 'Coupons' },
+      { key: 'campaigns', label: 'Campaigns' },
+    ],
+  },
+  {
+    label: 'System',
+    modules: [{ key: 'settings', label: 'Settings' }],
+  },
+];
+
+/** How much of a module a role can use. */
+export type AccessLevel = 'none' | 'partial' | 'full';
+
+export const ACCESS_LEVEL_LABELS = new Map<AccessLevel, string>([
+  ['none', 'No access'],
+  ['partial', 'Partial'],
+  ['full', 'Full access'],
+]);
+===== END FILE: src/features/roles/constants.ts =====
+
+===== FILE: src/features/roles/format.ts =====
+import {
+  MODULE_KEYS,
+  PERMISSION_ACTIONS,
+  type AccessLevel,
+  type ModuleKey,
+  type PermissionAction,
+} from '@/features/roles/constants';
+import type { RolePermissions } from '@/features/roles/types';
+
+/** A table with no permission ticked: the start of a blank role. */
+export function createEmptyPermissions(): RolePermissions {
+  return MODULE_KEYS.map((moduleKey) => ({ moduleKey, actions: [] }));
+}
+
+/** The actions allowed in one module. */
+export function getModuleActions(permissions: RolePermissions, moduleKey: ModuleKey): PermissionAction[] {
+  return permissions.find((item) => item.moduleKey === moduleKey)?.actions ?? [];
+}
+
+/** None, some or all of the actions are allowed in a module. */
+export function getAccessLevel(actions: PermissionAction[]): AccessLevel {
+  if (actions.length === 0) return 'none';
+  return actions.length === PERMISSION_ACTIONS.length ? 'full' : 'partial';
+}
+
+/**
+ * Ticks or unticks one action. "View" comes first: ticking any action also ticks View,
+ * and unticking View removes every action, because a role can't edit what it can't open.
+ */
+export function setPermission(
+  actions: PermissionAction[],
+  action: PermissionAction,
+  allowed: boolean,
+): PermissionAction[] {
+  if (action === 'view' && !allowed) return [];
+
+  const next = new Set(actions);
+  if (allowed) {
+    next.add(action);
+    next.add('view');
+  } else {
+    next.delete(action);
+  }
+  // Always in the same order, so two lists with the same actions are equal.
+  return PERMISSION_ACTIONS.filter((item) => next.has(item));
+}
+
+export function changeModulePermission(
+  permissions: RolePermissions,
+  moduleKey: ModuleKey,
+  action: PermissionAction,
+  allowed: boolean,
+): RolePermissions {
+  return permissions.map((item) =>
+    item.moduleKey === moduleKey ? { ...item, actions: setPermission(item.actions, action, allowed) } : item,
+  );
+}
+
+export function hasAnyPermission(permissions: RolePermissions): boolean {
+  return permissions.some((item) => item.actions.length > 0);
+}
+
+export function arePermissionsEqual(first: RolePermissions, second: RolePermissions): boolean {
+  return (
+    first.length === second.length &&
+    first.every((item, index) => {
+      const other = second.at(index);
+      return item.moduleKey === other?.moduleKey && item.actions.join() === other.actions.join();
+    })
+  );
+}
+===== END FILE: src/features/roles/format.ts =====
+
+===== FILE: src/features/roles/pages/RoleFormPage.tsx =====
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Breadcrumb, Button, Card, Form, Input, Skeleton, Switch, Typography } from 'antd';
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { LoadError } from '@/components/ui/LoadError';
+import { createRole, listRoles } from '@/features/roles/api/roles-api';
+import { roleQueryKeys } from '@/features/roles/api/query-keys';
+import { PermissionMatrix } from '@/features/roles/components/PermissionMatrix';
+import { StartFromOptions, type StartMode } from '@/features/roles/components/StartFromOptions';
+import { createEmptyPermissions } from '@/features/roles/format';
+import { roleSchema, type RoleFormInput } from '@/features/roles/schemas/role.schema';
+import type { Role, RoleId } from '@/features/roles/types';
+import { showZodErrorsInForm, zodRule } from '@/lib/zod-form';
+import '@/features/roles/roles.css';
+
+const fields = roleSchema.shape;
+
+const blankValues: RoleFormInput = {
+  name: '',
+  isActive: true,
+  permissions: createEmptyPermissions(),
+};
+
+/** The name, description and permissions a copy starts with. The original role is never changed. */
+function getCopyValues(role: Role): Pick<RoleFormInput, 'name' | 'description' | 'permissions'> {
+  return {
+    name: `${role.name} (Copy)`,
+    description: role.description,
+    permissions: structuredClone(role.permissions),
+  };
+}
+
+type RoleFormViewProps = {
+  roles: Role[];
+  /** A role to start from, given by "Duplicate role". */
+  copyFrom?: Role;
+};
+
+function RoleFormView({ roles, copyFrom }: RoleFormViewProps) {
+  const [form] = Form.useForm<RoleFormInput>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { message } = App.useApp();
+  const [mode, setMode] = useState<StartMode>(copyFrom ? 'copy' : 'blank');
+  const [copyRoleId, setCopyRoleId] = useState<RoleId | undefined>(copyFrom?.id);
+  const copiedRole = roles.find((role) => role.id === copyRoleId);
+
+  const mutation = useMutation({
+    mutationFn: createRole,
+    onSuccess: async (saved) => {
+      await queryClient.invalidateQueries({ queryKey: roleQueryKeys.all });
+      void message.success(`"${saved.name}" was created.`);
+      void navigate(`/roles?role=${encodeURIComponent(saved.id)}`);
+    },
+    onError: () => {
+      void message.error('The role could not be created. Check that no other role has this name, then try again.');
+    },
+  });
+
+  const handleModeChange = (nextMode: StartMode) => {
+    setMode(nextMode);
+    if (nextMode === 'blank') {
+      setCopyRoleId(undefined);
+      // Starting over: the copied name, description and permissions are cleared.
+      form.setFieldsValue({ name: '', description: undefined, permissions: createEmptyPermissions() });
+    }
+  };
+
+  const handleCopyRoleChange = (roleId: RoleId) => {
+    const role = roles.find((item) => item.id === roleId);
+    if (!role) return;
+    setCopyRoleId(roleId);
+    form.setFieldsValue(getCopyValues(role));
+  };
+
+  const handleFinish = (values: RoleFormInput) => {
+    const result = roleSchema.safeParse(values);
+    if (!result.success) {
+      showZodErrorsInForm(form, result.error);
+      return;
+    }
+    mutation.mutate(result.data);
+  };
+
+  const goBack = () => void navigate('/roles');
+
+  return (
+    <div className="roles-page">
+      <div>
+        <Breadcrumb
+          className="roles-breadcrumb"
+          items={[{ title: <Link to="/roles">Roles & Permissions</Link> }, { title: 'New role' }]}
+        />
+        <Typography.Title className="roles-header__title" level={1}>
+          Create a new role
+        </Typography.Title>
+        <Typography.Text className="roles-header__subtitle">
+          Name the role, then choose what it can do in each module.
+        </Typography.Text>
+      </div>
+
+      <Form<RoleFormInput>
+        form={form}
+        layout="vertical"
+        initialValues={copyFrom ? { ...blankValues, ...getCopyValues(copyFrom) } : blankValues}
+        onFinish={handleFinish}
+        scrollToFirstError={{ behavior: 'smooth', block: 'center' }}
+        disabled={mutation.isPending}
+        className="roles-form"
+        autoComplete="off"
+      >
+        <Card className="roles-card" variant="borderless">
+          <Typography.Title level={4} className="roles-card__title">
+            Role details
+          </Typography.Title>
+
+          <Form.Item label="Role name" name="name" required rules={[zodRule(fields.name)]}>
+            <Input placeholder="e.g. Delivery Supervisor" maxLength={60} />
+          </Form.Item>
+
+          <Form.Item label="Description" name="description" rules={[zodRule(fields.description)]}>
+            <Input.TextArea
+              placeholder="What is this role responsible for?"
+              autoSize={{ minRows: 3, maxRows: 6 }}
+              maxLength={200}
+            />
+          </Form.Item>
+
+          <Form.Item label="Start from">
+            <StartFromOptions
+              mode={mode}
+              onModeChange={handleModeChange}
+              roles={roles}
+              copyRoleId={copyRoleId}
+              onCopyRoleChange={handleCopyRoleChange}
+            />
+          </Form.Item>
+
+          <div className="role-active">
+            <div className="role-active__text">
+              <label htmlFor="role-active-switch" className="role-active__title">
+                Active
+              </label>
+              <span className="role-active__hint">Can be assigned to users</span>
+            </div>
+            <Form.Item name="isActive" valuePropName="checked" noStyle>
+              <Switch id="role-active-switch" />
+            </Form.Item>
+          </div>
+        </Card>
+
+        <Card className="roles-card roles-permissions" variant="borderless">
+          <div className="roles-permissions__head">
+            <Typography.Title level={4} className="roles-card__title">
+              Permissions by module
+            </Typography.Title>
+            <Typography.Text className="roles-detail__description">
+              Tick the actions this role is allowed in each module
+            </Typography.Text>
+          </div>
+
+          {mode === 'copy' && copiedRole && (
+            <Alert
+              className="roles-permissions__note"
+              type="info"
+              title={`Permissions copied from ${copiedRole.name}. Change anything below before saving; the original role is not affected.`}
+            />
+          )}
+
+          <Form.Item name="permissions" rules={[zodRule(fields.permissions)]} className="roles-permissions__field">
+            <PermissionMatrix />
+          </Form.Item>
+
+          <div className="roles-permissions__footer">
+            <Button onClick={goBack}>Cancel</Button>
+            <Button type="primary" htmlType="submit" loading={mutation.isPending}>
+              Create role
+            </Button>
+          </div>
+        </Card>
+      </Form>
+    </div>
+  );
+}
+
+/** New role (/roles/new). Add ?copyFrom=<role id> to start from an existing role. */
+export default function RoleFormPage() {
+  const [searchParams] = useSearchParams();
+  const rolesQuery = useQuery({ queryKey: roleQueryKeys.all, queryFn: listRoles });
+
+  if (rolesQuery.isError) {
+    return <LoadError what="roles" onRetry={() => void rolesQuery.refetch()} />;
+  }
+
+  if (rolesQuery.isPending) {
+    return <Skeleton active paragraph={{ rows: 10 }} />;
+  }
+
+  // An unknown id in the address is ignored: the form simply starts blank.
+  const copyFrom = rolesQuery.data.find((role) => role.id === searchParams.get('copyFrom'));
+  return <RoleFormView roles={rolesQuery.data} copyFrom={copyFrom} />;
+}
+===== END FILE: src/features/roles/pages/RoleFormPage.tsx =====
+
+===== FILE: src/features/roles/pages/RolesPage.tsx =====
+import { PlusOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Card, Skeleton, Typography } from 'antd';
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { LoadError } from '@/components/ui/LoadError';
+import { listRoles, updateRolePermissions } from '@/features/roles/api/roles-api';
+import { roleQueryKeys } from '@/features/roles/api/query-keys';
+import { PermissionMatrix } from '@/features/roles/components/PermissionMatrix';
+import { RoleList } from '@/features/roles/components/RoleList';
+import { arePermissionsEqual } from '@/features/roles/format';
+import { rolePermissionsSchema } from '@/features/roles/schemas/role.schema';
+import type { Role, RolePermissions } from '@/features/roles/types';
+import '@/features/roles/roles.css';
+
+/** The role shown on the right is kept in the address (?role=...), so a refresh keeps it. */
+const SELECTED_ROLE_PARAM = 'role';
+
+export default function RolesPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { message, modal } = App.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = useState('');
+  /** Permissions ticked but not saved yet. Missing when nothing was changed. */
+  const [edits, setEdits] = useState<RolePermissions>();
+
+  const rolesQuery = useQuery({ queryKey: roleQueryKeys.all, queryFn: listRoles });
+  const roles = rolesQuery.data ?? [];
+
+  // An unknown id in the address simply falls back to the first role.
+  const selectedRole = roles.find((role) => role.id === searchParams.get(SELECTED_ROLE_PARAM)) ?? roles.at(0);
+  const permissions = edits ?? selectedRole?.permissions;
+  const isDirty =
+    edits !== undefined && selectedRole !== undefined && !arePermissionsEqual(edits, selectedRole.permissions);
+
+  const saveMutation = useMutation({
+    mutationFn: updateRolePermissions,
+    onSuccess: async (saved) => {
+      await queryClient.invalidateQueries({ queryKey: roleQueryKeys.all });
+      setEdits(undefined);
+      void message.success(`Permissions for "${saved.name}" were saved.`);
+    },
+    onError: () => {
+      void message.error('The permissions could not be saved. Please try again.');
+    },
+  });
+
+  const showRole = (role: Role) => {
+    setEdits(undefined);
+    setSearchParams({ [SELECTED_ROLE_PARAM]: role.id }, { replace: true });
+  };
+
+  const handleSelect = (role: Role) => {
+    if (role.id === selectedRole?.id) return;
+    if (!isDirty) {
+      showRole(role);
+      return;
+    }
+    modal.confirm({
+      title: 'Discard unsaved changes?',
+      content: `Your changes to "${selectedRole?.name ?? 'this role'}" have not been saved.`,
+      okText: 'Discard',
+      cancelText: 'Keep editing',
+      onOk: () => showRole(role),
+    });
+  };
+
+  const handleSave = () => {
+    if (!selectedRole || !permissions) return;
+    const result = rolePermissionsSchema.safeParse(permissions);
+    if (!result.success) {
+      void message.error(result.error.issues[0]?.message ?? 'Check the permissions and try again.');
+      return;
+    }
+    saveMutation.mutate({ roleId: selectedRole.id, permissions: result.data });
+  };
+
+  const handleDuplicate = () => {
+    if (!selectedRole) return;
+    void navigate(`/roles/new?copyFrom=${encodeURIComponent(selectedRole.id)}`);
+  };
+
+  return (
+    <div className="roles-page">
+      <header className="roles-header">
+        <div>
+          <Typography.Title className="roles-header__title" level={1}>
+            Roles & Permissions
+          </Typography.Title>
+          <Typography.Text className="roles-header__subtitle">
+            Control what each role can see and do, module by module. · Sample data
+          </Typography.Text>
+        </div>
+        <div className="roles-header__tools">
+          <Button onClick={handleDuplicate} disabled={!selectedRole}>
+            Duplicate role
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => void navigate('/roles/new')}>
+            New role
+          </Button>
+        </div>
+      </header>
+
+      {rolesQuery.isError ? (
+        <LoadError what="roles" onRetry={() => void rolesQuery.refetch()} />
+      ) : (
+        <div className="roles-layout">
+          <Card className="roles-card" variant="borderless">
+            <RoleList
+              roles={roles}
+              loading={rolesQuery.isPending}
+              selectedId={selectedRole?.id}
+              search={search}
+              onSearchChange={setSearch}
+              onSelect={handleSelect}
+            />
+          </Card>
+
+          <Card className="roles-card roles-detail" variant="borderless">
+            {selectedRole && permissions ? (
+              <>
+                <div className="roles-detail__head">
+                  <div className="roles-detail__text">
+                    <Typography.Title level={4} className="roles-detail__title">
+                      {selectedRole.name}
+                    </Typography.Title>
+                    {selectedRole.description && (
+                      <Typography.Text className="roles-detail__description">
+                        {selectedRole.description}
+                      </Typography.Text>
+                    )}
+                  </div>
+                  {!selectedRole.isSystem && (
+                    <div className="roles-detail__actions">
+                      <Button onClick={() => setEdits(undefined)} disabled={!isDirty || saveMutation.isPending}>
+                        Discard
+                      </Button>
+                      <Button type="primary" onClick={handleSave} disabled={!isDirty} loading={saveMutation.isPending}>
+                        Save changes
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {selectedRole.isSystem && (
+                  <Alert
+                    className="roles-detail__note"
+                    type="info"
+                    showIcon
+                    title={`${selectedRole.name} always has full access, so its permissions can't be changed.`}
+                  />
+                )}
+
+                <PermissionMatrix value={permissions} onChange={setEdits} disabled={selectedRole.isSystem} />
+              </>
+            ) : (
+              <Skeleton active paragraph={{ rows: 12 }} />
+            )}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+===== END FILE: src/features/roles/pages/RolesPage.tsx =====
+
+===== FILE: src/features/roles/roles.css =====
+/* Styles for the Roles & Permissions feature. All sizes and colors come from src/theme/tokens.ts via CSS variables. */
+
+/*
+ * The page adapts to the space it gets (the sidebar can be open or closed), not to the screen width.
+ * Wide: the role list or role details sit next to the permission table. Narrow: they stack.
+ */
+.roles-page {
+  container-name: roles-page;
+  container-type: inline-size;
+  display: grid;
+  gap: 20px;
+  margin: 0 auto;
+  max-width: 1600px;
+  width: 100%;
+}
+
+/* ---------- Header ---------- */
+
+.roles-header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.roles-header__title.ant-typography {
+  color: var(--color-text-strong);
+  font-size: var(--font-size-page-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-heading);
+  line-height: var(--line-height-heading);
+  margin: 0;
+}
+
+.roles-header__subtitle.ant-typography {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+}
+
+.roles-header__tools {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.roles-breadcrumb.ant-breadcrumb {
+  font-size: var(--font-size-compact);
+  margin-bottom: 6px;
+}
+
+/* ---------- Layout and cards ---------- */
+
+.roles-layout,
+.roles-form {
+  display: grid;
+  gap: 16px;
+  /* minmax(0, ...) lets a wide table scroll inside its card instead of stretching the whole page. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container roles-page (min-width: 900px) {
+  .roles-layout {
+    align-items: start;
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  }
+
+  .roles-form {
+    align-items: start;
+    grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+  }
+}
+
+.roles-card.ant-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  box-shadow: none;
+}
+
+.roles-card .ant-card-body {
+  padding: 24px;
+}
+
+.roles-detail .ant-card-body,
+.roles-permissions .ant-card-body {
+  padding: 0;
+}
+
+.roles-card__title.ant-typography {
+  color: var(--color-text-strong);
+  margin: 0 0 16px;
+}
+
+.roles-permissions__head .roles-card__title.ant-typography {
+  margin-bottom: 2px;
+}
+
+/* ---------- Role list ---------- */
+
+.role-list {
+  display: grid;
+  gap: 12px;
+}
+
+.role-list__items {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.role-item {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-medium);
+  color: var(--color-text-strong);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: 2px;
+  padding: 12px 14px;
+  text-align: left;
+  width: 100%;
+}
+
+.role-item:hover {
+  background: var(--color-menu-item-hover);
+}
+
+.role-item--selected,
+.role-item--selected:hover {
+  background: var(--color-menu-item-selected);
+  border-color: var(--color-primary);
+}
+
+.role-item__name {
+  font-weight: var(--font-weight-medium);
+}
+
+.role-item__tag.ant-tag {
+  margin-inline-start: 8px;
+}
+
+.role-item__description {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+}
+
+/* ---------- Selected role: name, buttons, note ---------- */
+
+.roles-detail__head,
+.roles-permissions__head {
+  border-bottom: 1px solid var(--color-border);
+  padding: 20px 24px;
+}
+
+.roles-detail__head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.roles-detail__text {
+  min-width: 0;
+}
+
+.roles-detail__title.ant-typography {
+  color: var(--color-text-strong);
+  margin: 0;
+}
+
+.roles-detail__description.ant-typography {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+}
+
+.roles-detail__actions {
+  display: flex;
+  gap: 12px;
+}
+
+.roles-detail__note.ant-alert,
+.roles-permissions__note.ant-alert {
+  margin: 16px 24px 0;
+}
+
+/* ---------- Permission table ---------- */
+
+.permission-matrix {
+  overflow-x: auto;
+}
+
+.permission-matrix__table {
+  border-collapse: collapse;
+  min-width: 560px;
+  width: 100%;
+}
+
+.permission-matrix th,
+.permission-matrix td {
+  padding: 10px 12px;
+}
+
+.permission-matrix th:first-child,
+.permission-matrix td:first-child {
+  padding-left: 24px;
+}
+
+.permission-matrix th:last-child,
+.permission-matrix td:last-child {
+  padding-right: 24px;
+}
+
+.permission-matrix thead th {
+  background: var(--color-table-header-bg);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+}
+
+.permission-matrix thead th:first-child,
+.permission-matrix thead .permission-matrix__access {
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+}
+
+.permission-matrix .permission-matrix__center {
+  text-align: center;
+}
+
+.permission-matrix .permission-matrix__access {
+  text-align: right;
+}
+
+.permission-matrix__group {
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-primary);
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-label);
+  padding-top: 18px !important;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.permission-matrix__module {
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+
+.permission-matrix tbody tr:not(:has(.permission-matrix__group)) {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.permission-matrix tbody:last-of-type tr:last-child {
+  border-bottom: 0;
+}
+
+/* The tick boxes stay inside the cell, so the rows keep the same height. */
+.permission-matrix .ant-checkbox-wrapper {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.access-badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-medium);
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+
+.access-badge--none {
+  background: var(--color-neutral-soft);
+  color: var(--color-neutral);
+}
+
+.access-badge--partial {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
+.access-badge--full {
+  background: var(--color-positive-soft);
+  color: var(--color-positive);
+}
+
+/* The error "Give the role access to at least one module" sits under the table. */
+.roles-permissions__field.ant-form-item {
+  margin: 0;
+}
+
+.roles-permissions__field .ant-form-item-explain {
+  padding: 8px 24px;
+}
+
+.roles-permissions__footer {
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  padding: 16px 24px;
+}
+
+/* ---------- New role: "Start from" cards ---------- */
+
+.start-options {
+  display: grid;
+  gap: 12px;
+}
+
+.start-option {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  padding: 12px 14px;
+}
+
+.start-option--selected {
+  background: var(--color-menu-item-selected);
+  border-color: var(--color-primary);
+}
+
+.start-option:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.start-option__head {
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+}
+
+.start-option__title {
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-medium);
+}
+
+.start-option__hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+}
+
+.start-option__select.ant-select {
+  margin-top: 12px;
+  width: 100%;
+}
+
+.ant-select-dropdown.start-option__popup .ant-select-item-option-active:not(.ant-select-item-option-selected) {
+  background: var(--color-menu-item-hover);
+}
+
+.ant-select-dropdown.start-option__popup .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background: var(--color-menu-item-selected);
+}
+
+.start-option__choice {
+  display: grid;
+}
+
+.start-option__choice-name {
+  font-weight: var(--font-weight-medium);
+}
+
+.start-option__choice-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-compact);
+}
+
+/* ---------- New role: Active switch ---------- */
+
+.role-active {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.role-active__title {
+  display: block;
+  font-weight: var(--font-weight-medium);
+}
+
+.role-active__hint {
+  color: var(--color-text-muted);
+  display: block;
+  font-size: var(--font-size-compact);
+}
+
+@media (max-width: 767px) {
+  .roles-detail__actions,
+  .roles-permissions__footer {
+    width: 100%;
+  }
+
+  .roles-detail__actions .ant-btn,
+  .roles-permissions__footer .ant-btn {
+    flex: 1 1 0;
+  }
+}
+===== END FILE: src/features/roles/roles.css =====
+
+===== FILE: src/features/roles/schemas/role.schema.ts =====
+import { z } from 'zod';
+import { MODULE_KEYS, PERMISSION_ACTIONS } from '@/features/roles/constants';
+import { hasAnyPermission } from '@/features/roles/format';
+import { optionalText, requiredText } from '@/lib/zod-fields';
+
+/**
+ * New role form rules. The form shows these messages field by field (see `zodRule`),
+ * and the same schema turns the form values into the clean payload sent to the API.
+ */
+
+/** Module and action names that are not in our lists are refused. */
+const modulePermissionSchema = z.object({
+  moduleKey: z.enum(MODULE_KEYS),
+  actions: z.array(z.enum(PERMISSION_ACTIONS)).max(PERMISSION_ACTIONS.length),
+});
+
+export const rolePermissionsSchema = z
+  .array(modulePermissionSchema)
+  .max(MODULE_KEYS.length)
+  .refine(hasAnyPermission, 'Give the role access to at least one module');
+
+const fields = {
+  name: requiredText('Enter the role name', 60).pipe(z.string().min(2, 'Use at least 2 characters')),
+  description: optionalText(200),
+  isActive: z.boolean().default(true),
+  permissions: rolePermissionsSchema,
+};
+
+export const roleSchema = z.object(fields);
+
+/** What the form holds while the user is typing. */
+export type RoleFormInput = z.input<typeof roleSchema>;
+
+/** The clean, validated payload for the API. */
+export type RolePayload = z.output<typeof roleSchema>;
+===== END FILE: src/features/roles/schemas/role.schema.ts =====
+
+===== FILE: src/features/roles/types.ts =====
+import type { ModuleKey, PermissionAction } from '@/features/roles/constants';
+
+export type RoleId = string;
+
+/** The actions a role may do in one module. An empty list means the role can't use the module. */
+export type ModulePermission = {
+  moduleKey: ModuleKey;
+  actions: PermissionAction[];
+};
+
+/** One entry for every module, in the order of MODULE_KEYS. */
+export type RolePermissions = ModulePermission[];
+
+export type Role = {
+  id: RoleId;
+  name: string;
+  description?: string;
+  /** Inactive roles can't be given to users. */
+  isActive: boolean;
+  /** A built-in role (Super Admin). Its permissions can't be changed. */
+  isSystem: boolean;
+  permissions: RolePermissions;
+};
+===== END FILE: src/features/roles/types.ts =====
+
